@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Gayatri 3D Cricket - रन और बैटिंग</title>
+    <title>Gayatri 3D Cricket</title>
     <style>
         * {
             margin: 0;
@@ -15,7 +15,7 @@
         }
         body {
             overflow: hidden;
-            background-color: #050b14;
+            background-color: #0b192c;
             touch-action: none;
         }
         #game-container {
@@ -67,7 +67,7 @@
             top: 30%;
             left: 50%;
             transform: translate(-50%, -50%) scale(0.5);
-            font-size: 38px;
+            font-size: 36px;
             font-weight: 900;
             color: #facc15;
             text-shadow: 0 0 20px rgba(250, 204, 21, 0.8), 2px 2px 4px #000;
@@ -216,7 +216,13 @@
             white-space: nowrap;
         }
     </style>
+    <!-- सही और पूरा Three.js CDN लिंक + बैकअप -->
     <script src="https://cloudflare.com"></script>
+    <script>
+        if (typeof THREE === 'undefined') {
+            document.write('<script src="https://unpkg.com"><\/script>');
+        }
+    </script>
 </head>
 <body>
 
@@ -231,16 +237,14 @@
         </div>
     </div>
 
-    <div id="ball-info">गेंद आने वाली है... तैयार रहें!</div>
+    <div id="ball-info">3D स्टेडियम तैयार हो रहा है...</div>
     <div id="banner">शानदार छक्का! 6</div>
 
-    <!-- रन दौड़ने के बटन -->
     <div id="run-controls">
         <button id="btn-run">🏃 रन दौड़ें! (+1)</button>
         <button id="btn-stay">रुकें (Stay)</button>
     </div>
 
-    <!-- बैटिंग शॉट बटन -->
     <div id="controls">
         <button class="shot-btn" id="btn-leg">लेग शॉट<br><small>(Leg Side)</small></button>
         <button class="shot-btn" id="btn-straight">सामने शॉट<br><small>(Straight)</small></button>
@@ -256,301 +260,273 @@
     <div id="game-container"></div>
 
     <script>
-        // --- 1. साउंड इफेक्ट्स ---
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        function playSound(type) {
-            if (audioCtx.state === 'suspended') audioCtx.resume();
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-
-            const now = audioCtx.currentTime;
-            if (type === 'bat') {
-                osc.type = 'triangle';
-                osc.frequency.setValueAtTime(220, now);
-                osc.frequency.exponentialRampToValueAtTime(60, now + 0.12);
-                gain.gain.setValueAtTime(0.8, now);
-                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
-                osc.start(now);
-                osc.stop(now + 0.12);
-            } else if (type === 'run') {
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(520, now);
-                osc.frequency.setValueAtTime(680, now + 0.08);
-                gain.gain.setValueAtTime(0.3, now);
-                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
-                osc.start(now);
-                osc.stop(now + 0.18);
-            } else if (type === 'six' || type === 'four') {
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(440, now);
-                osc.frequency.setValueAtTime(554, now + 0.1);
-                osc.frequency.setValueAtTime(659, now + 0.2);
-                gain.gain.setValueAtTime(0.4, now);
-                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
-                osc.start(now);
-                osc.stop(now + 0.5);
-            } else if (type === 'out') {
-                osc.type = 'sawtooth';
-                osc.frequency.setValueAtTime(180, now);
-                osc.frequency.linearRampToValueAtTime(70, now + 0.4);
-                gain.gain.setValueAtTime(0.5, now);
-                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
-                osc.start(now);
-                osc.stop(now + 0.4);
+        window.addEventListener('load', function() {
+            if (typeof THREE === 'undefined') {
+                document.getElementById('ball-info').innerText = 'इंटरनेट कनेक्शन जांचें और पेज रिफ्रेश करें';
+                return;
             }
-        }
 
-        // --- 2. 3D सीन, कैमरा और लाइटिंग ---
-        const container = document.getElementById('game-container');
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x091526);
-        scene.fog = new THREE.FogExp2(0x091526, 0.0055);
+            // --- 1. साउंड इफेक्ट्स ---
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            const audioCtx = AudioContext ? new AudioContext() : null;
+            function playSound(type) {
+                if (!audioCtx) return;
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
 
-        const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 500);
-        const defaultCamPos = new THREE.Vector3(0, 4.4, 14.8);
-        camera.position.copy(defaultCamPos);
-        camera.lookAt(0, 1, -4);
-
-        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-        renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        container.appendChild(renderer.domElement);
-
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-        scene.add(ambientLight);
-
-        const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.1);
-        dirLight.position.set(18, 35, 20);
-        dirLight.castShadow = true;
-        dirLight.shadow.mapSize.width = 1024;
-        dirLight.shadow.mapSize.height = 1024;
-        const d = 28;
-        dirLight.shadow.camera.left = -d;
-        dirLight.shadow.camera.right = d;
-        dirLight.shadow.camera.top = d;
-        dirLight.shadow.camera.bottom = -d;
-        scene.add(dirLight);
-
-        // --- 3. 3D मैदान, स्टेडियम और पिच ---
-        const ground = new THREE.Mesh(
-            new THREE.CircleGeometry(75, 64),
-            new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 })
-        );
-        ground.rotation.x = -Math.PI / 2;
-        ground.receiveShadow = true;
-        scene.add(ground);
-
-        const ring = new THREE.Mesh(
-            new THREE.RingGeometry(24, 24.3, 64),
-            new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, opacity: 0.45, transparent: true })
-        );
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.y = 0.02;
-        scene.add(ring);
-
-        const boundary = new THREE.Mesh(
-            new THREE.TorusGeometry(68, 0.35, 12, 64),
-            new THREE.MeshStandardMaterial({ color: 0xdc2626 })
-        );
-        boundary.rotation.x = Math.PI / 2;
-        boundary.position.y = 0.25;
-        scene.add(boundary);
-
-        const stadium = new THREE.Mesh(
-            new THREE.CylinderGeometry(82, 74, 14, 48, 1, true),
-            new THREE.MeshStandardMaterial({ color: 0x1e293b, side: THREE.BackSide })
-        );
-        stadium.position.y = 7;
-        scene.add(stadium);
-
-        // फ्लडलाइट्स
-        [[-55, -55], [55, -55], [-55, 55], [55, 55]].forEach(pos => {
-            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1, 32, 8), new THREE.MeshStandardMaterial({ color: 0x64748b }));
-            pole.position.set(pos[0], 16, pos[1]);
-            scene.add(pole);
-
-            const lightPanel = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 1), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-            lightPanel.position.set(pos[0], 32, pos[1]);
-            lightPanel.lookAt(0, 0, 0);
-            scene.add(lightPanel);
-        });
-
-        // पिच और क्रीज़
-        const pitch = new THREE.Mesh(
-            new THREE.BoxGeometry(3.4, 0.08, 22),
-            new THREE.MeshStandardMaterial({ color: 0xd6b88d, roughness: 0.9 })
-        );
-        pitch.position.y = 0.04;
-        pitch.receiveShadow = true;
-        scene.add(pitch);
-
-        function createCrease(zPos) {
-            const line = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.14), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-            line.rotation.x = -Math.PI / 2;
-            line.position.set(0, 0.09, zPos);
-            scene.add(line);
-        }
-        createCrease(8.8);
-        createCrease(-8.8);
-
-        function createWickets(zPos) {
-            const group = new THREE.Group();
-            const woodMat = new THREE.MeshStandardMaterial({ color: 0xfacc15 });
-            for (let i = -1; i <= 1; i++) {
-                const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.85, 12), woodMat);
-                stump.position.set(i * 0.14, 0.45, zPos);
-                stump.castShadow = true;
-                group.add(stump);
+                const now = audioCtx.currentTime;
+                if (type === 'bat') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(220, now);
+                    osc.frequency.exponentialRampToValueAtTime(60, now + 0.12);
+                    gain.gain.setValueAtTime(0.8, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+                    osc.start(now);
+                    osc.stop(now + 0.12);
+                } else if (type === 'run') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.setValueAtTime(680, now + 0.08);
+                    gain.gain.setValueAtTime(0.3, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
+                    osc.start(now);
+                    osc.stop(now + 0.18);
+                } else if (type === 'six' || type === 'four') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(440, now);
+                    osc.frequency.setValueAtTime(554, now + 0.1);
+                    osc.frequency.setValueAtTime(659, now + 0.2);
+                    gain.gain.setValueAtTime(0.4, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+                } else if (type === 'out') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(180, now);
+                    osc.frequency.linearRampToValueAtTime(70, now + 0.4);
+                    gain.gain.setValueAtTime(0.5, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                    osc.start(now);
+                    osc.stop(now + 0.4);
+                }
             }
-            const bail = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.05), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
-            bail.position.set(0, 0.89, zPos);
-            group.add(bail);
-            scene.add(group);
-        }
-        createWickets(9.8);
-        createWickets(-9.8);
 
-        // --- 4. 3D खिलाड़ी बनाने का फंक्शन (बल्लेबाज और फील्डर) ---
-        function createPlayer(jerseyColor, hasBat) {
-            const player = new THREE.Group();
+            // --- 2. 3D सीन, कैमरा और लाइटिंग ---
+            const container = document.getElementById('game-container');
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0c1e38);
+            scene.fog = new THREE.FogExp2(0x0c1e38, 0.005);
 
-            const torso = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.28, 0.25, 0.85, 16),
-                new THREE.MeshStandardMaterial({ color: jerseyColor })
+            const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 500);
+            const defaultCamPos = new THREE.Vector3(0, 4.5, 14.8);
+            camera.position.copy(defaultCamPos);
+            camera.lookAt(0, 1, -4);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            container.appendChild(renderer.domElement);
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+            dirLight.position.set(18, 35, 20);
+            dirLight.castShadow = true;
+            scene.add(dirLight);
+
+            // --- 3. 3D मैदान, स्टेडियम और पिच ---
+            const ground = new THREE.Mesh(
+                new THREE.CircleGeometry(75, 64),
+                new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8 })
             );
-            torso.position.y = 1.1;
-            torso.castShadow = true;
-            player.add(torso);
+            ground.rotation.x = -Math.PI / 2;
+            ground.receiveShadow = true;
+            scene.add(ground);
 
-            const legMat = new THREE.MeshStandardMaterial({ color: hasBat ? 0xf8fafc : jerseyColor });
-            const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.1, 0.75, 12), legMat);
-            leftLeg.position.set(-0.14, 0.38, 0);
-            leftLeg.castShadow = true;
-            player.add(leftLeg);
-
-            const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.1, 0.75, 12), legMat);
-            rightLeg.position.set(0.14, 0.38, 0);
-            rightLeg.castShadow = true;
-            player.add(rightLeg);
-
-            const head = new THREE.Mesh(
-                new THREE.SphereGeometry(0.22, 16, 16),
-                new THREE.MeshStandardMaterial({ color: hasBat ? 0x1d4ed8 : 0xfde047 })
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(24, 24.35, 64),
+                new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, opacity: 0.55, transparent: true })
             );
-            head.position.y = 1.72;
-            head.castShadow = true;
-            player.add(head);
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.y = 0.02;
+            scene.add(ring);
 
-            let batPivot = null;
-            if (hasBat) {
-                batPivot = new THREE.Group();
-                batPivot.position.set(0.35, 1.05, 0.1);
-                player.add(batPivot);
+            const boundary = new THREE.Mesh(
+                new THREE.TorusGeometry(68, 0.4, 12, 64),
+                new THREE.MeshStandardMaterial({ color: 0xdc2626 })
+            );
+            boundary.rotation.x = Math.PI / 2;
+            boundary.position.y = 0.25;
+            scene.add(boundary);
 
-                const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.35, 10), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
-                handle.position.y = -0.15;
-                batPivot.add(handle);
+            const stadium = new THREE.Mesh(
+                new THREE.CylinderGeometry(82, 74, 15, 48, 1, true),
+                new THREE.MeshStandardMaterial({ color: 0x1e293b, side: THREE.BackSide })
+            );
+            stadium.position.y = 7.5;
+            scene.add(stadium);
 
-                const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.72, 0.06), new THREE.MeshStandardMaterial({ color: 0xd97706 }));
-                blade.position.y = -0.65;
-                blade.castShadow = true;
-                batPivot.add(blade);
-                batPivot.rotation.set(0.3, 0, -0.4);
+            // फ्लडलाइट्स
+            [[-55, -55], [55, -55], [-55, 55], [55, 55]].forEach(pos => {
+                const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1, 32, 8), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+                pole.position.set(pos[0], 16, pos[1]);
+                scene.add(pole);
+
+                const lightPanel = new THREE.Mesh(new THREE.BoxGeometry(7, 3.5, 1), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+                lightPanel.position.set(pos[0], 32, pos[1]);
+                lightPanel.lookAt(0, 0, 0);
+                scene.add(lightPanel);
+            });
+
+            // पिच और क्रीज़
+            const pitch = new THREE.Mesh(
+                new THREE.BoxGeometry(3.4, 0.08, 22),
+                new THREE.MeshStandardMaterial({ color: 0xe7c697, roughness: 0.85 })
+            );
+            pitch.position.y = 0.04;
+            pitch.receiveShadow = true;
+            scene.add(pitch);
+
+            function createCrease(zPos) {
+                const line = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.14), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+                line.rotation.x = -Math.PI / 2;
+                line.position.set(0, 0.09, zPos);
+                scene.add(line);
+            }
+            createCrease(8.8);
+            createCrease(-8.8);
+
+            function createWickets(zPos) {
+                const group = new THREE.Group();
+                const woodMat = new THREE.MeshStandardMaterial({ color: 0xfacc15 });
+                for (let i = -1; i <= 1; i++) {
+                    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.85, 12), woodMat);
+                    stump.position.set(i * 0.14, 0.45, zPos);
+                    stump.castShadow = true;
+                    group.add(stump);
+                }
+                const bail = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.05), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+                bail.position.set(0, 0.89, zPos);
+                group.add(bail);
+                scene.add(group);
+            }
+            createWickets(9.8);
+            createWickets(-9.8);
+
+            // --- 4. 3D खिलाड़ी बनाने का फंक्शन ---
+            function createPlayer(jerseyColor, hasBat) {
+                const player = new THREE.Group();
+
+                const torso = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.28, 0.25, 0.85, 16),
+                    new THREE.MeshStandardMaterial({ color: jerseyColor })
+                );
+                torso.position.y = 1.1;
+                torso.castShadow = true;
+                player.add(torso);
+
+                const legMat = new THREE.MeshStandardMaterial({ color: hasBat ? 0xf8fafc : jerseyColor });
+                const leftLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.1, 0.75, 12), legMat);
+                leftLeg.position.set(-0.14, 0.38, 0);
+                leftLeg.castShadow = true;
+                player.add(leftLeg);
+
+                const rightLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.1, 0.75, 12), legMat);
+                rightLeg.position.set(0.14, 0.38, 0);
+                rightLeg.castShadow = true;
+                player.add(rightLeg);
+
+                const head = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.22, 16, 16),
+                    new THREE.MeshStandardMaterial({ color: hasBat ? 0x1d4ed8 : 0xfde047 })
+                );
+                head.position.y = 1.72;
+                head.castShadow = true;
+                player.add(head);
+
+                let batPivot = null;
+                if (hasBat) {
+                    batPivot = new THREE.Group();
+                    batPivot.position.set(0.35, 1.05, 0.1);
+                    player.add(batPivot);
+
+                    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.35, 10), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+                    handle.position.y = -0.15;
+                    batPivot.add(handle);
+
+                    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.72, 0.06), new THREE.MeshStandardMaterial({ color: 0xd97706 }));
+                    blade.position.y = -0.65;
+                    blade.castShadow = true;
+                    batPivot.add(blade);
+                    batPivot.rotation.set(0.3, 0, -0.4);
+                }
+
+                return { group: player, leftLeg, rightLeg, batPivot };
             }
 
-            return { group: player, leftLeg, rightLeg, batPivot };
-        }
-
-        // स्ट्राइकर बल्लेबाज (नीली जर्सी)
-        const striker = createPlayer(0x2563eb, true);
-        striker.group.position.set(-0.65, 0, 8.8);
-        scene.add(striker.group);
-
-        // नॉन-स्ट्राइकर बल्लेबाज (दूसरे छोर पर)
-        const nonStriker = createPlayer(0x2563eb, true);
-        nonStriker.group.position.set(0.85, 0, -8.8);
-        scene.add(nonStriker.group);
-
-        // 4 फील्डर्स (लाल जर्सी)
-        const fielderCoords = [
-            [-18, -12], [18, -12], [-22, 14], [22, 14]
-        ];
-        const fielders = fielderCoords.map(c => {
-            const f = createPlayer(0xdc2626, false);
-            f.group.position.set(c[0], 0, c[1]);
-            f.homePos = new THREE.Vector3(c[0], 0, c[1]);
-            scene.add(f.group);
-            return f;
-        });
-
-        // 3D बॉल
-        const ball = new THREE.Mesh(
-            new THREE.SphereGeometry(0.09, 20, 20),
-            new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.3 })
-        );
-        ball.castShadow = true;
-        scene.add(ball);
-
-        // --- 5. गेम और रनिंग स्टेट्स ---
-        let runs = 0;
-        let wickets = 0;
-        let ballsBowled = 0;
-        const maxBalls = 12;
-
-        let ballState = 'READY'; // READY, BOWLING, FIELDING, THROWING, DEAD
-        let ballPos = new THREE.Vector3(0, 1.8, -10.5);
-        let ballVel = new THREE.Vector3(0, 0, 0);
-        let isSwinging = false;
-        let swingTimer = 0;
-        let shotDirection = 0;
-
-        // रनिंग वेरिएबल्स
-        let isRunning = false;
-        let strikerTargetZ = 8.8;
-        let nonStrikerTargetZ = -8.8;
-        let runsTakenThisBall = 0;
-        let activeFielder = null;
-        let runCycle = 0;
-
-        const runsEl = document.getElementById('runs');
-        const wicketsEl = document.getElementById('wickets');
-        const oversEl = document.getElementById('overs');
-        const bannerEl = document.getElementById('banner');
-        const ballInfoEl = document.getElementById('ball-info');
-        const runControlsEl = document.getElementById('run-controls');
-        const modalEl = document.getElementById('gameover-modal');
-
-        function showBanner(text, color = '#facc15') {
-            bannerEl.innerText = text;
-            bannerEl.style.color = color;
-            bannerEl.classList.add('show');
-            setTimeout(() => bannerEl.classList.remove('show'), 1400);
-        }
-
-        function updateScoreboard() {
-            runsEl.innerText = runs;
-            wicketsEl.innerText = wickets;
-            oversEl.innerText = Math.floor(ballsBowled / 6) + '.' + (ballsBowled % 6);
-        }
-
-        // बल्लेबाजों को अपनी सही क्रीज़ पर रीसेट करना
-        function resetBatters() {
-            isRunning = false;
-            runControlsEl.style.display = 'none';
+            // स्ट्राइकर, नॉन-स्ट्राइकर और 3D गेंदबाज
+            const striker = createPlayer(0x2563eb, true);
             striker.group.position.set(-0.65, 0, 8.8);
-            striker.group.rotation.y = 0;
-            striker.leftLeg.rotation.x = 0;
-            striker.rightLeg.rotation.x = 0;
+            scene.add(striker.group);
 
+            const nonStriker = createPlayer(0x2563eb, true);
             nonStriker.group.position.set(0.85, 0, -8.8);
-            nonStriker.group.rotation.y = 0;
-            nonStriker.leftLeg.rotation.x = 0;
-            nonStriker.rightLeg.rotation.x = 0;
+            scene.add(nonStriker.group);
 
-            strikerTargetZ = 8.8;
-            nonStrikerTargetZ = -8.8;
+            const bowler = createPlayer(0xdc2626, false);
+            bowler.group.position.set(-0.4, 0, -16);
+            scene.add(bowler.group);
 
+            // 4 फील्डर्स
+            const fielderCoords = [[-18, -12], [18, -12], [-22, 14], [22, 14]];
+            const fielders = fielderCoords.map(c => {
+                const f = createPlayer(0xdc2626, false);
+                f.group.position.set(c[0], 0, c[1]);
+                f.homePos = new THREE.Vector3(c[0], 0, c[1]);
+                scene.add(f.group);
+                return f;
+            });
+
+            // 3D बॉल
+            const ball = new THREE.Mesh(
+                new THREE.SphereGeometry(0.1, 20, 20),
+                new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.3 })
+            );
+            ball.castShadow = true;
+            scene.add(ball);
+
+            // --- 5. गेम और रनिंग स्टेट्स ---
+            let runs = 0;
+            let wickets = 0;
+            let ballsBowled = 0;
+            const maxBalls = 12;
+
+            let ballState = 'READY'; // READY, BOWLER_RUN, BOWLING, FIELDING, THROWING, DEAD
+            let ballPos = new THREE.Vector3(0, 1.8, -10.5);
+            let ballVel = new THREE.Vector3(0, 0, 0);
+            let isSwinging = false;
+            let swingTimer = 0;
+            let shotDirection = 0;
+
+            let isRunning = false;
+            let strikerTargetZ = 8.8;
+            let nonStrikerTargetZ = -8.8;
+            let runsTakenThisBall = 0;
+            let activeFielder = null;
+            let runCycle = 0;
+
+            const runsEl = document.getElementById('runs');
+            const wicketsEl = document.getElementById('wickets');
+            const oversEl = document.getElementById('overs');
+            const bannerEl = document.getElementById('banner');
+            const ballInfoEl = document.getElementById('ball-info');
+            const runControlsEl = document.getElementById('run-controls');
+            const modalEl = document.getElementById('gameover-modal');
+
+            function showBanner(text, color = '#facc15') {
+    
